@@ -1,3 +1,4 @@
+const fs = require('fs');
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 
@@ -5,7 +6,12 @@ const express = require('express');
 const helmet = require('helmet');
 const session = require('express-session');
 const cors = require('cors');
-const { pool, testConnection } = require('./config/db');
+const {
+  pool,
+  testConnection,
+  ensureDatabaseSchema,
+  formatErrorMessage,
+} = require('./config/db');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 const { startReminderScheduler } = require('./services/reminderService');
 const authRoutes = require('./routes/authRoutes');
@@ -24,10 +30,15 @@ const isProduction = process.env.NODE_ENV === 'production';
 app.use(helmet());
 
 // Enable CORS only when explicitly configured for cross-origin deployment
-if (process.env.CORS_ORIGIN) {
+const corsOrigins = (process.env.CORS_ORIGIN || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+if (corsOrigins.length > 0) {
   app.use(
     cors({
-      origin: process.env.CORS_ORIGIN,
+      origin: corsOrigins,
       credentials: true,
     })
   );
@@ -44,6 +55,18 @@ if (!process.env.SESSION_SECRET) {
   console.warn('Warning: SESSION_SECRET is not set. Set a strong secret in backend/.env.');
 }
 
+const useCrossSiteCookie = isProduction && corsOrigins.length > 0;
+const cookieSecure =
+  process.env.COOKIE_SECURE === 'true'
+    ? true
+    : process.env.COOKIE_SECURE === 'false'
+      ? false
+      : useCrossSiteCookie
+        ? true
+        : isProduction
+          ? 'auto'
+          : false;
+
 // Session middleware using HTTP-only cookies
 app.use(
   session({
@@ -53,8 +76,8 @@ app.use(
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      sameSite: isProduction && process.env.CORS_ORIGIN ? 'none' : 'lax',
-      secure: isProduction,
+      sameSite: useCrossSiteCookie ? 'none' : 'lax',
+      secure: cookieSecure,
       maxAge: 1000 * 60 * 60 * 8, // 8 hours
     },
   })
@@ -85,17 +108,29 @@ app.use('/api/reminders', reminderRoutes);
 
 // Fallback handlers
 app.use('/api', notFoundHandler);
+
+// Serve the built React frontend when deployed as a single unified service
+const frontendDistPath = path.resolve(__dirname, '../frontend/dist');
+const frontendIndexPath = path.join(frontendDistPath, 'index.html');
+if (fs.existsSync(frontendIndexPath)) {
+  app.use(express.static(frontendDistPath));
+  app.get('*', (req, res) => {
+    res.sendFile(frontendIndexPath);
+  });
+}
+
 app.use(errorHandler);
 
 async function startServer() {
   try {
     await testConnection();
+    await ensureDatabaseSchema();
     startReminderScheduler();
-    app.listen(PORT, () => {
+    app.listen(PORT, '0.0.0.0', () => {
       console.log(`Backend server listening on http://localhost:${PORT}`);
     });
   } catch (err) {
-    console.error('Failed to start server due to MySQL connection error:', err.message);
+    console.error('Failed to start server due to MySQL connection error:', formatErrorMessage(err));
     process.exit(1);
   }
 }

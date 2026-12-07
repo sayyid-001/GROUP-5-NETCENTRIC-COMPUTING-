@@ -1,0 +1,15 @@
+{
+  "name": "seminar-defense-scheduler",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Seminar and Defense Scheduler with Reminders (CSC4306)",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "install:all": "npm --prefix backend install --no-audit --no-fund && npm --prefix frontend install --include=dev --no-audit --no-fund",
+    "build": "npm --prefix backend install --omit=dev --no-audit --no-fund && npm --prefix frontend install --include=dev --no-audit --no-fund && npm --prefix frontend run build",
+    "start": "node backend/server.js",
+    "seed": "node database/seed.js"
+  }
+}

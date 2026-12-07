@@ -16,9 +16,15 @@ const { createRequire } = require('module');
 const backendRequire = createRequire(path.resolve(__dirname, '../backend/package.json'));
 const dotenv = backendRequire('dotenv');
 const mysql = backendRequire('mysql2/promise');
-const bcrypt = backendRequire('bcrypt');
+const bcrypt = backendRequire('bcryptjs');
 
 dotenv.config({ path: path.resolve(__dirname, '../backend/.env') });
+
+const {
+  buildDbConfig,
+  ensureDatabaseSchema,
+  formatErrorMessage,
+} = require('../backend/config/db');
 
 function formatDateOffset(daysOffset) {
   const d = new Date();
@@ -30,16 +36,12 @@ function formatDateOffset(daysOffset) {
 }
 
 async function seed() {
-  const connection = await mysql.createConnection({
-    host: process.env.DB_HOST || 'localhost',
-    port: Number(process.env.DB_PORT) || 3306,
-    user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || '',
-    database: process.env.DB_NAME || 'seminar_scheduler',
-  });
+  const dbConfig = buildDbConfig();
+  const connection = await mysql.createConnection(dbConfig);
 
   try {
-    console.log('Connected to MySQL database:', process.env.DB_NAME || 'seminar_scheduler');
+    console.log('Connected to MySQL database:', dbConfig.database);
+    await ensureDatabaseSchema(connection);
 
     const [existingUsers] = await connection.query('SELECT COUNT(*) AS count FROM users');
     if (existingUsers[0].count > 0) {
@@ -229,7 +231,7 @@ async function seed() {
 }
 
 seed().catch((err) => {
-  console.error('Seed failed:', err.message);
+  console.error('Seed failed:', formatErrorMessage(err));
   process.exit(1);
 });
 
