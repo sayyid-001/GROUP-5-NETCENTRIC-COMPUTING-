@@ -5,9 +5,11 @@ require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 const express = require('express');
 const helmet = require('helmet');
 const session = require('express-session');
+const MySQLStore = require('express-mysql-session')(session);
 const cors = require('cors');
 const {
   pool,
+  hasExplicitDbConfig,
   testConnection,
   ensureDatabaseSchema,
   formatErrorMessage,
@@ -52,8 +54,20 @@ if (isProduction) {
 }
 
 if (!process.env.SESSION_SECRET) {
-  console.warn('Warning: SESSION_SECRET is not set. Set a strong secret in backend/.env.');
+  console.warn(
+    'Warning: SESSION_SECRET is not set. Set SESSION_SECRET in your environment variables (or backend/.env locally).'
+  );
 }
+
+const sessionStore = new MySQLStore(
+  {
+    createDatabaseTable: false,
+    clearExpired: false,
+    checkExpirationInterval: 1000 * 60 * 15,
+    expiration: 1000 * 60 * 60 * 8, // 8 hours
+  },
+  pool
+);
 
 const useCrossSiteCookie = isProduction && corsOrigins.length > 0;
 const cookieSecure =
@@ -71,6 +85,7 @@ const cookieSecure =
 app.use(
   session({
     name: 'seminar_scheduler.sid',
+    store: sessionStore,
     secret: process.env.SESSION_SECRET || 'dev-only-fallback-secret-change-in-env',
     resave: false,
     saveUninitialized: false,
@@ -125,12 +140,19 @@ async function startServer() {
   try {
     await testConnection();
     await ensureDatabaseSchema();
+    await sessionStore.createDatabaseTable();
+    sessionStore.setExpirationInterval();
     startReminderScheduler();
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Backend server listening on http://localhost:${PORT}`);
     });
   } catch (err) {
     console.error('Failed to start server due to MySQL connection error:', formatErrorMessage(err));
+    if (isProduction && !hasExplicitDbConfig()) {
+      console.error(
+        'No MySQL environment variables are configured (defaulted to localhost:3306). Set MYSQL_URL / DATABASE_URL or DB_HOST / MYSQLHOST in your hosting dashboard.'
+      );
+    }
     process.exit(1);
   }
 }

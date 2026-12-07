@@ -82,6 +82,18 @@ const SCHEMA_STATEMENTS = [
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
 
+function hasExplicitDbConfig() {
+  return Boolean(
+    process.env.DATABASE_URL ||
+      process.env.MYSQL_URL ||
+      process.env.MYSQL_PUBLIC_URL ||
+      process.env.JAWSDB_URL ||
+      process.env.CLEARDB_DATABASE_URL ||
+      process.env.DB_HOST ||
+      process.env.MYSQLHOST
+  );
+}
+
 /**
  * Formats MySQL / Node AggregateError instances into a readable message.
  */
@@ -181,6 +193,7 @@ async function ensureDatabaseSchema(connectionOrPool = pool) {
 module.exports = {
   pool,
   buildDbConfig,
+  hasExplicitDbConfig,
   testConnection,
   ensureDatabaseSchema,
   formatErrorMessage,
